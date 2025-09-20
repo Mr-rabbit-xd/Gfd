@@ -1,0 +1,188 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Group Chat</title>
+<style>
+body {margin:0;font-family:Arial,sans-serif;background:#111;color:#fff;display:flex;justify-content:center;align-items:center;height:100vh;}
+#groupPage{display:flex;flex-direction:column;height:90vh;width:90%;max-width:600px;background:#1c1c1c;border-radius:12px;overflow:hidden;box-shadow:0 0 20px rgba(0,255,150,0.4);}
+#groupHeader{padding:15px;text-align:center;background:#222;font-size:20px;font-weight:bold;color:#25d366;display:flex;justify-content:space-between;align-items:center;}
+#chatBox{flex:1;overflow-y:auto;padding:20px;}
+.message{margin:10px 0;padding:10px;border-radius:8px;background:#222;max-width:70%;position:relative;cursor:pointer;word-wrap:break-word;}
+.myMessage{background:#25d366;color:#000;margin-left:auto;}
+.msgUser{font-weight:bold;margin-bottom:5px;}
+.msgTime{font-size:10px;color:#ccc;position:absolute;bottom:2px;right:10px;}
+#chatFooter{display:flex;padding:10px;background:#222;}
+#msgInput{flex:1;padding:10px;border:none;border-radius:8px;margin-right:10px;}
+#sendBtn{padding:10px 20px;border:none;border-radius:8px;background:#25d366;color:#000;font-weight:bold;cursor:pointer;}
+.profileBtn, .logoutBtn{padding:5px 10px;margin-left:5px;border:none;border-radius:6px;cursor:pointer;font-weight:bold;}
+.profileBtn{background:#444;color:#fff;}
+.logoutBtn{background:#ff4d4d;color:#000;}
+.mention{color:#25d366;font-weight:bold;}
+.replyMsg{background:#333;padding:5px;border-left:3px solid #25d366;margin-bottom:5px;font-size:12px;}
+.mentionList{position:absolute;background:#222;border:1px solid #25d366;border-radius:5px;max-height:150px;overflow-y:auto;width:200px;z-index:1000;}
+.mentionList div{padding:5px;cursor:pointer;}
+.mentionList div:hover{background:#25d366;color:#000;}
+</style>
+</head>
+<body>
+
+<div id="groupPage">
+  <div id="groupHeader">
+    <span>Group Chat Room</span>
+    <span>
+      <button class="profileBtn" onclick="showProfile()">Profile</button>
+      <button class="logoutBtn" onclick="logout()">Logout</button>
+    </span>
+  </div>
+  <div id="chatBox"></div>
+  <div id="chatFooter">
+    <input type="text" id="msgInput" placeholder="Type a message...">
+    <button id="sendBtn">Send</button>
+    <div id="mentionList" class="mentionList" style="display:none;"></div>
+  </div>
+</div>
+
+<script type="module">
+import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+import { getAuth, onAuthStateChanged, signOut } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
+import { getDatabase, ref, push, onValue, update, remove } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-database.js";
+
+// Firebase Config
+const firebaseConfig = {
+  apiKey: "AIzaSyDOJRWTrO3A7_0SqvBxsCTt6bkNo8pV-bc",
+  authDomain: "vcfweb-9bd1f.firebaseapp.com",
+  databaseURL: "https://vcfweb-9bd1f-default-rtdb.firebaseio.com",
+  projectId: "vcfweb-9bd1f",
+  storageBucket: "vcfweb-9bd1f.appspot.com",
+  messagingSenderId: "204316192596",
+  appId: "1:204316192596:android:5b5d6052167c5dd270a2c1"
+};
+
+const app = initializeApp(firebaseConfig);
+const auth = getAuth(app);
+const db = getDatabase(app);
+
+const chatBox = document.getElementById("chatBox");
+const msgInput = document.getElementById("msgInput");
+const sendBtn = document.getElementById("sendBtn");
+const mentionList = document.getElementById("mentionList");
+let currentUser;
+let editMessageId = null;
+
+// Auth
+onAuthStateChanged(auth,user=>{
+  if(!user) window.location.href="login.html";
+  else currentUser=user;
+  loadMessages();
+});
+
+// Format time
+function formatTime(timestamp){
+  const date = new Date(timestamp);
+  return date.getHours() + ":" + String(date.getMinutes()).padStart(2,"0");
+}
+
+// Load messages
+function loadMessages(){
+  const messagesRef = ref(db,"messages");
+  onValue(messagesRef,snapshot=>{
+    const messages = snapshot.val() || {};
+    chatBox.innerHTML="";
+    Object.keys(messages).forEach(msgId=>{
+      const data = messages[msgId];
+      if(data.deletedFor && data.deletedFor[currentUser.uid]) return;
+
+      const msgDiv = document.createElement("div");
+      msgDiv.classList.add("message");
+      if(data.uid===currentUser.uid) msgDiv.classList.add("myMessage");
+
+      let msgContent = data.message.replace(/@(\w+)/g,'<span class="mention">@$1</span>');
+
+      // Reply bubble left side
+      let replyHTML = "";
+      if(data.replyTo && messages[data.replyTo]){
+        replyHTML = `<div class="replyMsg">@${messages[data.replyTo].username}: ${messages[data.replyTo].message}</div>`;
+      }
+
+      msgDiv.innerHTML = `<div class="msgUser">${data.username}</div>` + replyHTML + `<div class="msgText">${msgContent}</div>` + `<div class="msgTime">${formatTime(data.timestamp)}</div>`;
+
+      // Context menu
+      msgDiv.addEventListener("contextmenu",e=>{
+        e.preventDefault();
+        showMessageOptions(msgId,data);
+      });
+
+      chatBox.appendChild(msgDiv);
+    });
+    chatBox.scrollTop = chatBox.scrollHeight;
+  });
+}
+
+// Send / Edit message
+sendBtn.addEventListener("click",async()=>{
+  const text = msgInput.value.trim();
+  if(!text) return;
+
+  if(editMessageId){
+    await update(ref(db,`messages/${editMessageId}`),{message:text});
+    editMessageId = null;
+  }else{
+    await push(ref(db,"messages"),{
+      uid: currentUser.uid,
+      username: currentUser.displayName || "Anonymous",
+      message:text,
+      timestamp: Date.now(),
+      replyTo: msgInput.dataset.replyTo || null
+    });
+  }
+  msgInput.value="";
+  delete msgInput.dataset.replyTo;
+});
+
+// Enter key
+msgInput.addEventListener("keypress",e=>{
+  if(e.key==="Enter") sendBtn.click();
+});
+
+// Profile & Logout
+window.showProfile = function(){ alert(`Username: ${currentUser.displayName || "Anonymous"}`); }
+window.logout = async function(){ await signOut(auth); window.location.href="login.html"; }
+
+// Message options
+function showMessageOptions(msgId,data){
+  const options = ["Reply"];
+  if(data.uid===currentUser.uid) options.push("Edit","Delete for everyone");
+  options.push("Delete for me");
+
+  const choice = prompt("Choose: " + options.join(", "));
+  if(choice==="Reply"){ msgInput.value = `@${data.username} `; msgInput.dataset.replyTo=msgId; msgInput.focus(); }
+  else if(choice==="Edit" && data.uid===currentUser.uid){ msgInput.value = data.message; editMessageId=msgId; msgInput.focus(); }
+  else if(choice==="Delete for me"){ const updates={}; updates[`messages/${msgId}/deletedFor/${currentUser.uid}`]=true; update(ref(db),updates); }
+  else if(choice==="Delete for everyone" && data.uid===currentUser.uid){ remove(ref(db,`messages/${msgId}`)); }
+}
+
+// Mention system
+let allUsers = [];
+onValue(ref(db,"users"),snap=>{ allUsers=Object.values(snap.val()||{}).map(u=>u.username); });
+
+msgInput.addEventListener("input",()=>{
+  const value = msgInput.value;
+  const atIndex = value.lastIndexOf("@");
+  if(atIndex===-1){ mentionList.style.display="none"; return; }
+  const textAfterAt = value.slice(atIndex+1).toLowerCase();
+  const filtered = allUsers.filter(u=>u.toLowerCase().startsWith(textAfterAt));
+  if(filtered.length===0){ mentionList.style.display="none"; return; }
+  mentionList.innerHTML="";
+  filtered.forEach(u=>{
+    const div = document.createElement("div"); div.textContent=u;
+    div.onclick = ()=>{ msgInput.value = value.slice(0,atIndex+1)+u+" "; mentionList.style.display="none"; msgInput.focus(); }
+    mentionList.appendChild(div);
+  });
+  mentionList.style.display="block";
+});
+</script>
+
+</body>
+</html>
