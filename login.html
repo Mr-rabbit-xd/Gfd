@@ -1,0 +1,124 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Login</title>
+<style>
+body {margin:0;font-family:Arial,sans-serif;background:#111;color:#fff;display:flex;justify-content:center;align-items:center;height:100vh;}
+.container{width:350px;padding:40px;background:#1c1c1c;border-radius:12px;box-shadow:0 0 20px rgba(0,255,150,0.4);}
+h2{text-align:center;margin-bottom:20px;color:#25d366;}
+input{width:100%;padding:12px;margin:10px 0;border:none;border-radius:8px;background:#222;color:#fff;font-size:16px;outline:none;}
+button{width:100%;padding:12px;margin-top:15px;border:none;border-radius:8px;font-size:16px;cursor:pointer;background:#25d366;color:#000;font-weight:bold;transition:0.3s;}
+button:hover{opacity:0.85;}
+.google-btn{background:#fff;color:#000;margin-top:10px;}
+.toggle{text-align:center;margin-top:15px;font-size:14px;color:#ccc;}
+.toggle button{background:none;border:none;color:#25d366;font-weight:bold;cursor:pointer;}
+</style>
+</head>
+<body>
+
+<div class="container">
+  <h2 id="formTitle">Login</h2>
+  
+  <div id="loginForm">
+    <input type="email" id="loginEmail" placeholder="Email">
+    <input type="password" id="loginPassword" placeholder="Password">
+    <button onclick="login()">Login</button>
+    <button class="google-btn" onclick="googleLogin()">Login with Google</button>
+  </div>
+
+  <div id="signupForm" style="display:none;">
+    <input type="text" id="signupName" placeholder="Username">
+    <input type="email" id="signupEmail" placeholder="Email">
+    <input type="password" id="signupPassword" placeholder="Password">
+    <button onclick="signup()">Sign Up</button>
+    <button class="google-btn" onclick="googleLogin()">Sign Up with Google</button>
+  </div>
+
+  <div class="toggle">
+    <span id="toggleText">Don't have an account?</span>
+    <button id="toggleBtn">Sign Up</button>
+  </div>
+</div>
+
+<script type="module">
+import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+import { getAuth, GoogleAuthProvider, signInWithPopup, createUserWithEmailAndPassword, signInWithEmailAndPassword, updateProfile } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
+
+// Firebase Config
+const firebaseConfig = {
+  apiKey: "AIzaSyDOJRWTrO3A7_0SqvBxsCTt6bkNo8pV-bc",
+  authDomain: "vcfweb-9bd1f.firebaseapp.com",
+  databaseURL: "https://vcfweb-9bd1f-default-rtdb.firebaseio.com",
+  projectId: "vcfweb-9bd1f",
+  storageBucket: "vcfweb-9bd1f.appspot.com",
+  messagingSenderId: "204316192596",
+  appId: "1:204316192596:android:5b5d6052167c5dd270a2c1"
+};
+
+const app = initializeApp(firebaseConfig);
+const auth = getAuth(app);
+const provider = new GoogleAuthProvider();
+
+const loginForm=document.getElementById("loginForm");
+const signupForm=document.getElementById("signupForm");
+const toggleBtn=document.getElementById("toggleBtn");
+const toggleText=document.getElementById("toggleText");
+const formTitle=document.getElementById("formTitle");
+
+toggleBtn.addEventListener("click",()=>{
+  if(loginForm.style.display==="none"){
+    loginForm.style.display="block";
+    signupForm.style.display="none";
+    formTitle.textContent="Login";
+    toggleText.textContent="Don't have an account?";
+    toggleBtn.textContent="Sign Up";
+  }else{
+    loginForm.style.display="none";
+    signupForm.style.display="block";
+    formTitle.textContent="Sign Up";
+    toggleText.textContent="Already have an account?";
+    toggleBtn.textContent="Login";
+  }
+});
+
+// Signup
+window.signup = async function(){
+  const name=document.getElementById("signupName").value.trim();
+  const email=document.getElementById("signupEmail").value.trim();
+  const password=document.getElementById("signupPassword").value;
+  if(!name){ alert("Enter username"); return;}
+  try{
+    const userCredential = await createUserWithEmailAndPassword(auth,email,password);
+    await updateProfile(userCredential.user,{displayName:name});
+    window.location.href="chat.html";
+  }catch(err){alert(err.message);}
+}
+
+// Login
+window.login = async function(){
+  const email=document.getElementById("loginEmail").value.trim();
+  const password=document.getElementById("loginPassword").value;
+  try{
+    await signInWithEmailAndPassword(auth,email,password);
+    window.location.href="chat.html";
+  }catch(err){alert(err.message);}
+}
+
+// Google Login
+window.googleLogin = async function(){
+  try{
+    const result = await signInWithPopup(auth,provider);
+    const user = result.user;
+    if(!user.displayName){
+      const username = prompt("Enter your username:");
+      await updateProfile(user,{displayName: username || "user"+Date.now()});
+    }
+    window.location.href="chat.html";
+  }catch(err){alert(err.message);}
+}
+</script>
+
+</body>
+</html>
